@@ -6,7 +6,7 @@
 - statistics work with SQLite, and rating columns are added when they are missing
 - removed the Updater and PugSetup support and the knife rounds plugin
 - players keep their place when the match restarts in the middle of a duel
-- leaving for the spectators takes a player out of the queue, and leaving a duel by any team command loses it
+- leaving for the spectators takes a player out of the queue, and choosing a team during a duel changes nothing
 - a custom round with a name that is taken is left out instead of stopping every round
 - a knife with a skin is never given, since that costs a server its login token
 

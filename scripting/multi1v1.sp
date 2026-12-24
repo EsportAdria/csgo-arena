@@ -580,11 +580,12 @@ public Action Event_OnRoundPreStart(Event event, const char[] name, bool dontBro
 
   g_roundStartTime = GetTime();
 
-  // A match restart ends no round, so its open duels keep their players here.
+  // Every duel has a result once a round ends, so an open one means that the match restarted.
+  bool restarted = false;
   for (int arena = 1; arena <= g_maxArenas; arena++) {
-    if (g_ArenaWinners[arena] == -1 && g_ArenaLosers[arena] == -1) {
-      g_ArenaWinners[arena] = g_ArenaPlayer1[arena];
-      g_ArenaLosers[arena] = g_ArenaPlayer2[arena];
+    if (g_ArenaWinners[arena] == -1 && g_ArenaLosers[arena] == -1 &&
+        IsPlayer(g_ArenaPlayer1[arena]) && IsPlayer(g_ArenaPlayer2[arena])) {
+      restarted = true;
     }
   }
 
@@ -595,20 +596,28 @@ public Action Event_OnRoundPreStart(Event event, const char[] name, bool dontBro
   Call_PushCell(rankingQueue);
   Call_Finish();
 
-  // top arena
-  AddPlayer_NoSpec(g_ArenaWinners[1], rankingQueue);
-  AddPlayer_NoSpec(g_ArenaWinners[2], rankingQueue);
+  if (restarted) {
+    // everyone keeps their arena
+    for (int i = 1; i <= g_maxArenas; i++) {
+      AddPlayer_NoSpec(g_ArenaPlayer1[i], rankingQueue);
+      AddPlayer_NoSpec(g_ArenaPlayer2[i], rankingQueue);
+    }
+  } else {
+    // top arena
+    AddPlayer_NoSpec(g_ArenaWinners[1], rankingQueue);
+    AddPlayer_NoSpec(g_ArenaWinners[2], rankingQueue);
 
-  // middle arenas
-  for (int i = 2; i <= g_arenas - 1; i++) {
-    AddPlayer_NoSpec(g_ArenaLosers[i - 1], rankingQueue);
-    AddPlayer_NoSpec(g_ArenaWinners[i + 1], rankingQueue);
-  }
+    // middle arenas
+    for (int i = 2; i <= g_arenas - 1; i++) {
+      AddPlayer_NoSpec(g_ArenaLosers[i - 1], rankingQueue);
+      AddPlayer_NoSpec(g_ArenaWinners[i + 1], rankingQueue);
+    }
 
-  // bottom arena
-  if (g_arenas >= 1) {
-    AddPlayer_NoSpec(g_ArenaLosers[g_arenas - 1], rankingQueue);
-    AddPlayer_NoSpec(g_ArenaLosers[g_arenas], rankingQueue);
+    // bottom arena
+    if (g_arenas >= 1) {
+      AddPlayer_NoSpec(g_ArenaLosers[g_arenas - 1], rankingQueue);
+      AddPlayer_NoSpec(g_ArenaLosers[g_arenas], rankingQueue);
+    }
   }
 
   // pulls all the spectators out of the waiting queue that can we can add
@@ -649,7 +658,8 @@ public Action Event_OnRoundPreStart(Event event, const char[] name, bool dontBro
     }
   }
 
-  if (IsValidClient(leader) && Queue_Length(rankingQueue) >= 2 && !g_LetTimeExpire[leader]) {
+  if (!restarted && IsValidClient(leader) && Queue_Length(rankingQueue) >= 2 &&
+      !g_LetTimeExpire[leader]) {
     g_RoundsLeader[leader]++;
   }
 
@@ -1063,9 +1073,9 @@ public Action Command_JoinTeam(int client, const char[] command, int argc) {
   if (IsFakeClient(client) || g_PluginTeamSwitch[client]) {
     return Plugin_Continue;
 
-  } else if ((team_from == CS_TEAM_CT && team_to == CS_TEAM_T) ||
-             (team_from == CS_TEAM_T && team_to == CS_TEAM_CT)) {
-    // ignore changes between T/CT
+  } else if ((team_from == CS_TEAM_CT || team_from == CS_TEAM_T) &&
+             team_to != CS_TEAM_SPECTATOR) {
+    // the arenas choose between T/CT
     return Plugin_Handled;
 
   } else if (team_to == CS_TEAM_SPECTATOR) {
@@ -1088,9 +1098,6 @@ public Action Command_JoinTeam(int client, const char[] command, int argc) {
     // Player first joining the game, mark them as waiting to join
     Queue_Enqueue(g_waitingQueue, client);
     SwitchPlayerTeam(client, CS_TEAM_SPECTATOR);
-    if (team_from == CS_TEAM_T || team_from == CS_TEAM_CT) {
-      UpdateArena(g_Ranking[client], client);
-    }
   }
 
   return Plugin_Handled;

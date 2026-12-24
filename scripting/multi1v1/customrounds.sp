@@ -39,6 +39,11 @@ public void AddCustomRounds() {
           do {
             char weapon[WEAPON_NAME_LENGTH];
             kv.GetSectionName(weapon, sizeof(weapon));
+            if (IsSkinKnife(weapon)) {
+              LogError("Custom round \"%s\" gets the standard knife instead of %s", internalName,
+                       weapon);
+              strcopy(weapon, sizeof(weapon), "weapon_knife");
+            }
             g_RoundTypeWeaponLists[roundType].PushString(weapon);
           } while (kv.GotoNextKey(false));
           kv.GoBack();
