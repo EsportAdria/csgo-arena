@@ -111,6 +111,7 @@ bool g_InOnRoundsAddedCallback = false;
 
 /** Arena arrays **/
 bool g_ArenaStatsUpdated[MAXPLAYERS + 1];
+bool g_FullAlltalk = false;
 int g_ArenaPlayer1[MAXPLAYERS + 1] = {-1, ...};  // who is player 1 in each arena
 int g_ArenaPlayer2[MAXPLAYERS + 1] = {-1, ...};  // who is player 2 in each arena
 int g_ArenaWinners[MAXPLAYERS + 1] = {-1, ...};  // who won each arena
@@ -446,19 +447,37 @@ public void OnMapEnd() {
 public void ExecConfigs() {
   ExecuteAndSaveCvars("gamemode_competitive.cfg");
   ExecuteAndSaveCvars("sourcemod/multi1v1/game_cvars.cfg");
-  PanelSettings_Read(SETTINGS_FILE, ApplySetting);
+  PanelSettings_Read(SETTINGS_FILE, ApplyOwnSetting);
   UpdateRoundTypeSettings();
+  g_FullAlltalk = false;
+  // The cfg files run after this function, so the game's settings wait for them.
+  RequestFrame(ApplyGameSettings);
 }
 
-static void ApplySetting(const char[] name, const char[] value) {
+static void ApplyGameSettings(any data) {
+  if (g_Enabled) {
+    PanelSettings_Read(SETTINGS_FILE, ApplyGameSetting);
+  }
+}
+
+static bool IsOwnSetting(const char[] name) {
+  return strncmp(name, "sm_multi1v1_", 12, false) == 0 &&
+         !StrEqual(name, "sm_multi1v1_enabled", false);
+}
+
+static void ApplyOwnSetting(const char[] name, const char[] value) {
+  if (IsOwnSetting(name)) {
+    PanelSettings_Set(name, value);
+  }
+}
+
+static void ApplyGameSetting(const char[] name, const char[] value) {
   static const char allowed[][] = {
       "mp_timelimit",      "mp_maxrounds",       "mp_freezetime",
       "mp_autokick",       "sv_full_alltalk",    "mp_round_restart_delay",
       "sv_deadtalk",       "sv_talk_enemy_dead", "sv_talk_enemy_living"};
 
-  if (strncmp(name, "sm_multi1v1_", 12, false) == 0 &&
-      !StrEqual(name, "sm_multi1v1_enabled", false)) {
-    PanelSettings_Set(name, value);
+  if (IsOwnSetting(name)) {
     return;
   }
 
@@ -466,6 +485,9 @@ static void ApplySetting(const char[] name, const char[] value) {
     if (StrEqual(name, allowed[i], false)) {
       SaveCvar(name);
       PanelSettings_Set(name, value);
+      if (StrEqual(name, "sv_full_alltalk", false)) {
+        g_FullAlltalk = StringToInt(value) != 0;
+      }
       return;
     }
   }
@@ -484,9 +506,6 @@ public void OnClientConnected(int client) {
 }
 
 public void OnClientDisconnect(int client) {
-  if (g_UseDatabaseCvar.IntValue != 0)
-    DB_WriteRatings(client);
-
   Queue_Drop(g_waitingQueue, client);
   int arena = g_Ranking[client];
   UpdateArena(arena, client);
@@ -703,6 +722,11 @@ public void AddPlayer(int client, Handle rankingQueue) {
 public Action Event_OnRoundPostStart(Event event, const char[] name, bool dontBroadcast) {
   if (!g_Enabled)
     return Plugin_Continue;
+
+  // The game turns this off whenever the match restarts.
+  if (g_FullAlltalk) {
+    FindConVar("sv_full_alltalk").BoolValue = true;
+  }
 
   g_roundFinished = false;
   for (int arena = 1; arena <= g_maxArenas; arena++) {
