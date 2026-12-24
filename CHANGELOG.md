@@ -1,3 +1,6 @@
+1.1.10-ea.2 (EsportAdria):
+- a weapon of the other team is given in its default look, with no team change behind it
+
 1.1.10-ea.1 (EsportAdria):
 - all settings in ``addons/sourcemod/configs/arena_settings.cfg``, applied on each map start
 - rifle, pistol, awp and scout rounds can each be always on, optional or off

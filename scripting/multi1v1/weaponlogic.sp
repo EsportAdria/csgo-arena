@@ -153,19 +153,14 @@ bool IsSkinKnife(const char[] weapon) {
 }
 
 /**
- * Gives a player a weapon, also one that only the other team can buy.
+ * Gives a player a weapon. One of the other team comes in its default look.
  */
 public void GiveWeapon(int client, const char[] weapon) {
   if (IsSkinKnife(weapon)) {
     return;
   }
 
-  int playerteam = GetEntProp(client, Prop_Data, "m_iTeamNum");
-  int weaponteam = GetWeaponTeam(weapon);
-  if (weaponteam > 0)
-    SetEntProp(client, Prop_Data, "m_iTeamNum", weaponteam);
   GivePlayerItem(client, weapon);
-  SetEntProp(client, Prop_Data, "m_iTeamNum", playerteam);
 }
 
 /**
