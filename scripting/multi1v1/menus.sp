@@ -21,7 +21,7 @@ stock void GiveWeaponsMenu(int client, int position = 0) {
   Format(prefString, sizeof(prefString), "%T", "WeaponsMenuPreferenceNone", client);
 
   int pref = g_Preference[client];
-  if (pref >= 0 && (g_AllowedRoundTypes[client][pref] || !g_RoundTypeOptional[pref])) {
+  if (pref >= 0 && g_RoundTypeEnabled[pref] && (g_AllowedRoundTypes[client][pref] || !g_RoundTypeOptional[pref])) {
     Format(prefString, sizeof(prefString), "%T", "WeaponsMenuPreference", client,
            g_RoundTypeDisplayNames[pref]);
   }
@@ -84,6 +84,7 @@ public int WeaponsMenuHandler(Menu menu, MenuAction action, int param1, int para
   } else if (action == MenuAction_End) {
     delete menu;
   }
+  return 0;
 }
 
 /**
@@ -105,7 +106,7 @@ public void GivePreferenceMenu(int client) {
       char buffer[128];
       Format(buffer, sizeof(buffer), "%T", "WeaponsMenuPreferenceChoice", client,
              g_RoundTypeDisplayNames[i]);
-      AddMenuInt(menu, i, buffer);
+      AddMenuInt(menu, i, "%s", buffer);
     }
   }
 
@@ -144,6 +145,7 @@ public int MenuHandler_Preference(Menu menu, MenuAction action, int param1, int 
   } else if (action == MenuAction_End) {
     delete menu;
   }
+  return 0;
 }
 
 /**
@@ -175,6 +177,7 @@ public int MenuHandler_RifleChoice(Menu menu, MenuAction action, int param1, int
   } else if (action == MenuAction_End) {
     delete menu;
   }
+  return 0;
 }
 
 /**
@@ -206,4 +209,5 @@ public int MenuHandler_PistolChoice(Menu menu, MenuAction action, int param1, in
   } else if (action == MenuAction_End) {
     delete menu;
   }
+  return 0;
 }

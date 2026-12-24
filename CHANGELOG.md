@@ -1,3 +1,11 @@
+1.1.10-ea.1 (EsportAdria):
+- all settings in ``addons/sourcemod/configs/arena_settings.cfg``, applied on each map start
+- rifle, pistol, awp and scout rounds can each be always on, optional or off
+- arenas are made of the nearest CT and T spawn groups, not of the order in the map
+- a map with fewer than 2 arenas is played as a normal map
+- statistics work with SQLite, and rating columns are added when they are missing
+- removed the Updater and PugSetup support and the knife rounds plugin
+
 * Removed custom radar removal logic, users should use `sv_disable_radar` in their `cfg/sourcemod/multi1v1/game_cvars.cfg` file now instead, as the default config now does
 * Silence all new radio commands
 * More translations

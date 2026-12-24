@@ -42,7 +42,7 @@ public APLRes AskPluginLoad2(Handle myself, bool late, char[] error, int err_max
   CreateNative("Multi1v1_AreMVPStarsBlocked", Native_AreMVPStarsBlocked);
   CreateNative("Multi1v1_BlockArenaDones", Native_BlockArenaDones);
   CreateNative("Multi1v1_UnblockArenaDones", Native_UnblockArenaDones);
-  CreateNative("Multi1v1_Native_AreArenaDonesBlocked", Native_AreArenaDonesBlocked);
+  CreateNative("Multi1v1_AreArenaDonesBlocked", Native_AreArenaDonesBlocked);
   CreateNative("Multi1v1_SetArenaOffsetValue", Native_SetArenaOffsetValue);
   CreateNative("Multi1v1_ELORatingDelta", Native_ELORatingDelta);
   CreateNative("Multi1v1_GetNumSpawnsInArena", Native_GetNumSpawnsInArena);
@@ -119,6 +119,7 @@ public int Native_SetRating(Handle plugin, int numParams) {
   float rating = GetNativeCell(2);
   CHECK_CONNECTED(client);
   g_Rating[client] = rating;
+  return 0;
 }
 
 public int Native_GetRoundsPlayed(Handle plugin, int numParams) {
@@ -168,7 +169,7 @@ public int Native_GetOpponent(Handle plugin, int numParams) {
   if (IsValidClient(client)) {
     int arena = g_Ranking[client];
     int other = -1;
-    if (client != -1 && arena != -1) {
+    if (arena > 0) {
       other = g_ArenaPlayer1[arena];
       if (other == client)
         other = g_ArenaPlayer2[arena];
@@ -201,12 +202,22 @@ public int Native_GivePlayerArenaWeapons(Handle plugin, int numParams) {
     RifleHandler(client);
   } else {
     Handle pluginSource = g_RoundTypeSourcePlugin[roundType];
-    RoundTypeWeaponHandler weaponHandler = g_RoundTypeWeaponHandlers[roundType];
+    Function weaponHandler = g_RoundTypeWeaponHandlers[roundType];
     Client_RemoveAllMatchingWeapons(client);
     Call_StartFunction(pluginSource, weaponHandler);
     Call_PushCell(client);
     Call_Finish();
   }
+  return 0;
+}
+
+static void AddMessagePrefix(const char[] message, char[] result, int size) {
+  char prefix[64];
+  g_MessagePrefixCvar.GetString(prefix, sizeof(prefix));
+
+  // A color at the very start of a line is ignored, so the line starts with a space.
+  Format(result, size, " %s%s%s", prefix, prefix[0] == '\0' ? "" : " ", message);
+  Colorize(result, size);
 }
 
 public int Native_Multi1v1Message(Handle plugin, int numParams) {
@@ -220,13 +231,9 @@ public int Native_Multi1v1Message(Handle plugin, int numParams) {
   FormatNativeString(0, 2, 3, sizeof(buffer), bytesWritten, buffer);
   char finalMsg[1024];
 
-  if (g_UseChatPrefixCvar.IntValue == 0)
-    Format(finalMsg, sizeof(finalMsg), " %s", buffer);
-  else
-    Format(finalMsg, sizeof(finalMsg), "%s%s", MESSAGE_PREFIX, buffer);
-
-  Colorize(finalMsg, sizeof(finalMsg));
-  PrintToChat(client, finalMsg);
+  AddMessagePrefix(buffer, finalMsg, sizeof(finalMsg));
+  PrintToChat(client, "%s", finalMsg);
+  return 0;
 }
 
 public int Native_Multi1v1MessageToAll(Handle plugin, int numParams) {
@@ -239,27 +246,25 @@ public int Native_Multi1v1MessageToAll(Handle plugin, int numParams) {
       SetGlobalTransTarget(i);
       FormatNativeString(0, 1, 2, sizeof(buffer), bytesWritten, buffer);
 
-      if (g_UseChatPrefixCvar.IntValue == 0)
-        Format(finalMsg, sizeof(finalMsg), " %s", buffer);
-      else
-        Format(finalMsg, sizeof(finalMsg), "%s%s", MESSAGE_PREFIX, buffer);
-
-      Colorize(finalMsg, sizeof(finalMsg));
-      PrintToChat(i, finalMsg);
+      AddMessagePrefix(buffer, finalMsg, sizeof(finalMsg));
+      PrintToChat(i, "%s", finalMsg);
     }
   }
+  return 0;
 }
 
 public int Native_BlockRatingChanges(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   g_BlockStatChanges[client] = true;
+  return 0;
 }
 
 public int Native_UnblockRatingChanges(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   g_BlockStatChanges[client] = false;
+  return 0;
 }
 
 public int Native_AreRatingChangesBlocked(Handle plugin, int numParams) {
@@ -272,12 +277,14 @@ public int Native_BlockChatMessages(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   g_BlockChatMessages[client] = true;
+  return 0;
 }
 
 public int Native_UnblockChatMessages(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   g_BlockChatMessages[client] = false;
+  return 0;
 }
 
 public int Native_AreChatMessagesBlocked(Handle plugin, int numParams) {
@@ -290,12 +297,14 @@ public int Native_BlockMVPStars(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   g_BlockMVPStars[client] = true;
+  return 0;
 }
 
 public int Native_UnblockMVPStars(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   g_BlockMVPStars[client] = false;
+  return 0;
 }
 
 public int Native_AreMVPStarsBlocked(Handle plugin, int numParams) {
@@ -306,12 +315,16 @@ public int Native_AreMVPStarsBlocked(Handle plugin, int numParams) {
 
 public int Native_BlockArenaDones(Handle plugin, int numParams) {
   int arena = GetNativeCell(1);
+  CHECK_ARENA(arena);
   g_BlockArenaDones[arena] = true;
+  return 0;
 }
 
 public int Native_UnblockArenaDones(Handle plugin, int numParams) {
   int arena = GetNativeCell(1);
+  CHECK_ARENA(arena);
   g_BlockArenaDones[arena] = false;
+  return 0;
 }
 
 public int Native_AreArenaDonesBlocked(Handle plugin, int numParams) {
@@ -322,6 +335,7 @@ public int Native_AreArenaDonesBlocked(Handle plugin, int numParams) {
 
 public int Native_SetArenaOffsetValue(Handle plugin, int numParams) {
   g_arenaOffsetValue = GetNativeCell(1);
+  return 0;
 }
 
 public int Native_ELORatingDelta(Handle plugin, int numParams) {
@@ -384,16 +398,19 @@ public int Native_GetRifleChoice(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   SetNativeString(2, g_PrimaryWeapon[client], WEAPON_NAME_LENGTH);
+  return 0;
 }
 
 public int Native_GetPistolChoice(Handle plugin, int numParams) {
   int client = GetNativeCell(1);
   CHECK_CONNECTED(client);
   SetNativeString(2, g_SecondaryWeapon[client], WEAPON_NAME_LENGTH);
+  return 0;
 }
 
 public int Native_ClearRoundTypes(Handle plugin, int numParams) {
   g_numRoundTypes = 0;
+  return 0;
 }
 
 public int Native_AddRoundType(Handle plugin, int numParams) {
@@ -432,7 +449,7 @@ public int Native_AddRoundType(Handle plugin, int numParams) {
     }
   }
 
-  RoundTypeWeaponHandler weaponHandler = view_as<RoundTypeWeaponHandler>(GetNativeFunction(3));
+  Function weaponHandler = GetNativeFunction(3);
   bool optional = GetNativeCell(4);
   bool ranked = GetNativeCell(5);
   GetNativeString(6, ratingFieldName, sizeof(ratingFieldName));
@@ -467,6 +484,7 @@ public int Native_GetRoundTypeIndex(Handle plugin, int numParams) {
 
 public int Native_AddStandardRounds(Handle plugin, int numParams) {
   AddStandardRounds();
+  return 0;
 }
 
 public int Native_GetCurrentRoundType(Handle plugin, int numParams) {
@@ -486,7 +504,7 @@ public int Native_PlayerAllowsRoundType(Handle plugin, int numParams) {
   int roundType = GetNativeCell(2);
   CHECK_ROUNDTYPE(roundType);
 
-  return g_RoundTypeOptional[roundType] || g_AllowedRoundTypes[client][roundType];
+  return !g_RoundTypeOptional[roundType] || g_AllowedRoundTypes[client][roundType];
 }
 
 public int Native_PlayerPreference(Handle plugin, int numParams) {
@@ -515,12 +533,14 @@ public int Native_EnableRoundType(Handle plugin, int numParams) {
   int roundType = GetNativeCell(1);
   CHECK_ROUNDTYPE(roundType);
   g_RoundTypeEnabled[roundType] = true;
+  return 0;
 }
 
 public int Native_DisableRoundType(Handle plugin, int numParams) {
   int roundType = GetNativeCell(1);
   CHECK_ROUNDTYPE(roundType);
   g_RoundTypeEnabled[roundType] = false;
+  return 0;
 }
 
 public int Native_GiveWeaponsMenu(Handle plugin, int numParams) {
@@ -528,6 +548,7 @@ public int Native_GiveWeaponsMenu(Handle plugin, int numParams) {
   CHECK_CONNECTED(client);
   int pos = GetNativeCell(2);
   GiveWeaponsMenu(client, pos);
+  return 0;
 }
 
 public int Native_GetRoundTypeDisplayName(Handle plugin, int numParams) {
@@ -535,6 +556,7 @@ public int Native_GetRoundTypeDisplayName(Handle plugin, int numParams) {
   CHECK_ROUNDTYPE(roundType);
   int bufferLength = GetNativeCell(3);
   SetNativeString(2, g_RoundTypeDisplayNames[roundType], bufferLength);
+  return 0;
 }
 
 public int Native_GivePlayerKnife(Handle plugin, int numParams) {
@@ -544,4 +566,5 @@ public int Native_GivePlayerKnife(Handle plugin, int numParams) {
     GivePlayerItem(client, "weapon_knife_t");
   else
     GivePlayerItem(client, "weapon_knife");
+  return 0;
 }

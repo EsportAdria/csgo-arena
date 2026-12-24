@@ -1,3 +1,6 @@
+#define ROUNDS_DESCRIPTION \
+  "When these rounds are played: off, optional (both players allow them) or always"
+
 /**
  * Roundtype runtime registration/selection code.
  */
@@ -14,9 +17,62 @@ public void LoadRoundTypes() {
   for (int i = 0; i < g_numRoundTypes; i++) {
     char cookieName[128];
     Format(cookieName, sizeof(cookieName), "multi1v1_allow%s", g_RoundTypeNames[i]);
+    delete g_AllowedRoundTypeCookies[i];
     g_AllowedRoundTypeCookies[i] =
         RegClientCookie(cookieName, "multi1v1 cookie", CookieAccess_Protected);
   }
+
+  UpdateRoundTypeSettings();
+  DB_AddRatingColumns();
+
+  for (int i = 1; i <= MaxClients; i++) {
+    g_FetchedPlayerInfo[i] = false;
+    if (IsPlayer(i) && AreClientCookiesCached(i)) {
+      UpdatePreferencesOnCookies(i);
+    }
+  }
+}
+
+/**
+ * Applies the settings that say which of the standard rounds are played.
+ */
+public void UpdateRoundTypeSettings() {
+  ApplyRoundsSetting("rifle", g_RifleRoundsCvar);
+  ApplyRoundsSetting("pistol", g_PistolRoundsCvar);
+  ApplyRoundsSetting("awp", g_AwpRoundsCvar);
+  ApplyRoundsSetting("scout", g_ScoutRoundsCvar);
+
+  // Two players must always have a round that they both allow.
+  for (int i = 0; i < g_numRoundTypes; i++) {
+    if (g_RoundTypeEnabled[i] && !g_RoundTypeOptional[i]) {
+      return;
+    }
+  }
+
+  int fallback = FirstRoundType();
+  g_RoundTypeEnabled[fallback] = true;
+  g_RoundTypeOptional[fallback] = false;
+}
+
+static void ApplyRoundsSetting(const char[] name, ConVar cvar) {
+  int roundType = Multi1v1_GetRoundTypeIndex(name);
+  if (roundType < 0) {
+    return;
+  }
+
+  char value[16];
+  cvar.GetString(value, sizeof(value));
+  g_RoundTypeEnabled[roundType] = !StrEqual(value, "off", false);
+  g_RoundTypeOptional[roundType] = !StrEqual(value, "always", false);
+}
+
+static int FirstRoundType() {
+  for (int i = 0; i < g_numRoundTypes; i++) {
+    if (g_RoundTypeEnabled[i]) {
+      return i;
+    }
+  }
+  return 0;
 }
 
 /**
@@ -31,7 +87,7 @@ public int GetRoundType(int arena, int client1, int client2) {
   }
 
   if (!IsPlayer(client1) || !IsPlayer(client2)) {
-    return 0;
+    return FirstRoundType();
   }
 
   ArrayList types = new ArrayList();
@@ -46,7 +102,7 @@ public int GetRoundType(int arena, int client1, int client2) {
     }
   }
 
-  int choice = 0;
+  int choice = FirstRoundType();
   if (GetArraySize(types) > 0) {
     int index = GetArrayRandomIndex(types);
     choice = GetArrayCell(types, index);
@@ -82,7 +138,7 @@ static void AddRounds_CheckAllowed(ArrayList types, int client1, int client2, in
 }
 
 public int AddRoundType(Handle pluginSource, const char[] displayName, const char[] internalName,
-                 RoundTypeWeaponHandler weaponHandler, bool optional, bool ranked,
+                 Function weaponHandler, bool optional, bool ranked,
                  const char[] ratingFieldName, bool enabled) {
   if (g_numRoundTypes >= MAX_ROUND_TYPES) {
     LogError("Tried to add new round when %d round types already added", MAX_ROUND_TYPES);
@@ -111,6 +167,7 @@ public void AddStandardRounds() {
   AddRoundType(INVALID_HANDLE, "Rifle", "rifle", RifleHandler, false, true, "rifleRating", true);
   AddRoundType(INVALID_HANDLE, "Pistol", "pistol", PistolHandler, true, true, "pistolRating", true);
   AddRoundType(INVALID_HANDLE, "AWP", "awp", AwpHandler, true, true, "awpRating", true);
+  AddRoundType(INVALID_HANDLE, "Scout", "scout", ScoutHandler, true, true, "scoutRating", false);
 }
 
 public void RifleHandler(int client) {
@@ -144,6 +201,7 @@ public void PistolHandler(int client) {
 public void AwpHandler(int client) {
   GiveWeapon(client, "weapon_awp");
   Client_SetHelmet(client, true);
+  Client_SetArmor(client, 100);
 
   int pistolBehavior = g_PistolBehaviorCvar.IntValue;
   if (pistolBehavior == 0) {
@@ -153,5 +211,12 @@ public void AwpHandler(int client) {
     g_DefaultPistolCvar.GetString(defaultPistol, sizeof(defaultPistol));
     GiveWeapon(client, defaultPistol);
   }
+  Multi1v1_GivePlayerKnife(client);
+}
+
+public void ScoutHandler(int client) {
+  GiveWeapon(client, "weapon_ssg08");
+  Client_SetHelmet(client, true);
+  Client_SetArmor(client, 100);
   Multi1v1_GivePlayerKnife(client);
 }

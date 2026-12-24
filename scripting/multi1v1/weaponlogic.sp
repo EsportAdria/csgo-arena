@@ -27,13 +27,16 @@ public void Weapons_Init() {
   }
   if (!kv.GotoFirstSubKey()) {
     LogError("No rifles were found.");
+    delete kv;
+    LoadBackupConfig();
+    return;
   }
   do {
     kv.GetSectionName(g_Rifles[g_numRifles][0], WEAPON_NAME_LENGTH);
     kv.GetString("name", g_Rifles[g_numRifles][1], WEAPON_NAME_LENGTH, g_Rifles[g_numRifles][0]);
     kv.GetString("team", g_Rifles[g_numRifles][2], WEAPON_NAME_LENGTH, "ANY");
     g_numRifles++;
-  } while (kv.GotoNextKey());
+  } while (g_numRifles < WEAPON_MAX && kv.GotoNextKey());
   kv.Rewind();
 
   // Parse the pistols section
@@ -46,6 +49,9 @@ public void Weapons_Init() {
 
   if (!kv.GotoFirstSubKey()) {
     LogError("No pistols were found.");
+    delete kv;
+    LoadBackupConfig();
+    return;
   }
   do {
     kv.GetSectionName(g_Pistols[g_numPistols][0], WEAPON_NAME_LENGTH);
@@ -53,7 +59,7 @@ public void Weapons_Init() {
                  g_Pistols[g_numPistols][0]);
     kv.GetString("team", g_Pistols[g_numPistols][2], WEAPON_NAME_LENGTH, "ANY");
     g_numPistols++;
-  } while (kv.GotoNextKey());
+  } while (g_numPistols < WEAPON_MAX && kv.GotoNextKey());
 
   delete kv;
 }
@@ -138,7 +144,7 @@ public void UpdatePreferencesOnCookies(int client) {
 }
 
 /**
- * Gives a player a weapon, taking care of getting them the appropriate skin.
+ * Gives a player a weapon, also one that only the other team can buy.
  */
 public void GiveWeapon(int client, const char[] weapon) {
   int playerteam = GetEntProp(client, Prop_Data, "m_iTeamNum");

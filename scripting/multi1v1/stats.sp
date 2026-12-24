@@ -1,3 +1,5 @@
+static bool g_IsSQLite;
+
 char g_TableFormat[][] = {
     "accountID INT NOT NULL default 0",     "serverID INT NOT NULL default 0",
     "auth varchar(72) NOT NULL default ''", "name varchar(72) NOT NULL default ''",
@@ -6,41 +8,75 @@ char g_TableFormat[][] = {
     "recentRounds INT default 0 NOT NULL",  "PRIMARY KEY (accountID, serverID)"};
 
 /**
- * Attempts to connect to the database.
- * Creates the stats (TABLE_NAME) if needed.
+ * Attempts to connect to the database and creates the stats table if needed.
+ * A "multi1v1" entry in databases.cfg wins; without one a local SQLite file is used.
  */
 public void DB_Connect() {
   char error[255];
-  db = SQL_Connect(DATABASE_CONFIG_NAME, true, error, sizeof(error));
-  if (db == INVALID_HANDLE) {
-    LogError("Could not connect: %s", error);
+  if (SQL_CheckConfig(DATABASE_CONFIG_NAME)) {
+    db = SQL_Connect(DATABASE_CONFIG_NAME, true, error, sizeof(error));
   } else {
+    db = SQLite_UseDatabase(DATABASE_CONFIG_NAME, error, sizeof(error));
+  }
+
+  if (db == null) {
+    LogError("Could not connect: %s", error);
+    return;
+  }
+
+  char driver[16];
+  db.Driver.GetIdentifier(driver, sizeof(driver));
+  g_IsSQLite = StrEqual(driver, "sqlite");
+  if (!g_IsSQLite) {
     db.SetCharset("utf8");
-    // Auto-create tables/update columns.
-    if (g_AutoCreateTablesCvar.IntValue != 0) {
-      SQL_LockDatabase(db);
+  }
 
-      // Create the player stats table.
-      SQL_CreateTable(db, TABLE_NAME, g_TableFormat, sizeof(g_TableFormat));
+  SQL_LockDatabase(db);
+  SQL_CreateTable(db, TABLE_NAME, g_TableFormat, sizeof(g_TableFormat));
 
-      // Add new columns/key for backwards compatability reaons.
-      SQL_AddColumn(db, TABLE_NAME, "serverID INT NOT NULL default 0");
-      SQL_AddColumn(db, TABLE_NAME, "recentRounds INT default 0 NOT NULL");
-      for (int i = 0; i < g_numRoundTypes; i++) {
-        if (HasRoundTypeSpecificRating(i)) {
-          char buffer[255];
-          Format(buffer, sizeof(buffer), "%s FLOAT NOT NULL default 1500.0",
-                 g_RoundTypeFieldNames[i]);
-          SQL_AddColumn(db, TABLE_NAME, buffer);
-        }
-      }
+  // Tables made by an older version miss these.
+  AddMissingColumn("serverID", "INT NOT NULL default 0");
+  AddMissingColumn("recentRounds", "INT default 0 NOT NULL");
+  if (!g_IsSQLite) {
+    SQL_UpdatePrimaryKey(db, TABLE_NAME, "`accountID`,`serverID`");
+  }
+  SQL_UnlockDatabase(db);
 
-      // Update primary keys for backwards compatibility.
-      SQL_UpdatePrimaryKey(db, TABLE_NAME, "`accountID`,`serverID`");
+  DB_AddRatingColumns();
 
-      SQL_UnlockDatabase(db);
+  for (int i = 1; i <= MaxClients; i++) {
+    if (IsConnected(i) && IsClientAuthorized(i)) {
+      DB_AddPlayer(i);
     }
   }
+}
+
+/**
+ * Every ranked round type has its own rating column.
+ */
+public void DB_AddRatingColumns() {
+  if (db == null) {
+    return;
+  }
+
+  SQL_LockDatabase(db);
+  for (int i = 0; i < g_numRoundTypes; i++) {
+    if (HasRoundTypeSpecificRating(i)) {
+      AddMissingColumn(g_RoundTypeFieldNames[i], "FLOAT NOT NULL default 1500.0");
+    }
+  }
+  SQL_UnlockDatabase(db);
+}
+
+static void AddMissingColumn(const char[] column, const char[] type) {
+  char buffer[255];
+  Format(buffer, sizeof(buffer), "SELECT %s FROM %s LIMIT 1", column, TABLE_NAME);
+  DBResultSet result = SQL_Query(db, buffer);
+  if (result == null) {
+    Format(buffer, sizeof(buffer), "%s %s", column, type);
+    SQL_AddColumn(db, TABLE_NAME, buffer);
+  }
+  delete result;
 }
 
 /**
@@ -81,8 +117,8 @@ public void DB_AddPlayer(int client) {
     // insert if not already in the table
     char query[1024];
     Format(query, sizeof(query),
-           "INSERT IGNORE INTO %s (accountID,serverID,auth) VALUES (%d, %d, '%s');", TABLE_NAME, id,
-           serverID, authSanitized);
+           "INSERT %s INTO %s (accountID,serverID,auth) VALUES (%d, %d, '%s');",
+           g_IsSQLite ? "OR IGNORE" : "IGNORE", TABLE_NAME, id, serverID, authSanitized);
     db.Query(Callback_Insert, query, GetClientSerial(client));
   }
 }
@@ -134,22 +170,18 @@ public void DB_FetchRatings(int client) {
       int serverID = g_DatabaseServerIdCvar.IntValue;
 
       char roundTypeRatings[1024] = "";
-      int count = 0;
       for (int i = 0; i < g_numRoundTypes; i++) {
         if (!HasRoundTypeSpecificRating(i))
           continue;
 
-        if (count > 0)
-          StrCat(roundTypeRatings, sizeof(roundTypeRatings), ", ");
-        count++;
-
+        StrCat(roundTypeRatings, sizeof(roundTypeRatings), ", ");
         StrCat(roundTypeRatings, sizeof(roundTypeRatings), g_RoundTypeFieldNames[i]);
       }
 
       char query[2048];
       Format(query, sizeof(query),
-             "SELECT rating, wins, losses, %s FROM %s WHERE accountID = %d AND serverID = %d",
-             roundTypeRatings, TABLE_NAME, GetSteamAccountID(client), serverID);
+             "SELECT rating, wins, losses%s FROM %s WHERE accountID = %d AND serverID = %d",
+             roundTypeRatings, TABLE_NAME, id, serverID);
       db.Query(Callback_FetchRating, query, GetClientSerial(client));
     }
   }
@@ -172,6 +204,8 @@ public void Callback_FetchRating(Handle owner, Handle hndl, const char[] error, 
     for (int i = 0; i < g_numRoundTypes; i++) {
       if (!HasRoundTypeSpecificRating(i))
         continue;
+      if (fieldIndex >= SQL_GetFieldCount(hndl))
+        break;
       g_RoundTypeRating[client][i] = SQL_FetchFloat(hndl, fieldIndex);
       fieldIndex++;
     }
@@ -270,11 +304,11 @@ static void UpdateRatings(int winner, int loser, bool forceLoss, int roundType) 
   if (db != INVALID_HANDLE && AreRatingChangesAllowed()) {
     // go fetch the ratings if needed
     if (!g_FetchedPlayerInfo[winner]) {
-      DB_FetchRatings(winner);
+      DB_AddPlayer(winner);
     }
 
     if (!g_FetchedPlayerInfo[loser]) {
-      DB_FetchRatings(loser);
+      DB_AddPlayer(loser);
     }
 
     // give up - we don't have the ratings yet, better luck next time?
@@ -338,7 +372,7 @@ public bool HasRoundTypeSpecificRating(int roundType) {
 }
 
 public bool AreStatsEnabled() {
-  return g_UseDatabaseCvar.IntValue != 0 && SQL_CheckConfig(DATABASE_CONFIG_NAME);
+  return g_UseDatabaseCvar.BoolValue;
 }
 
 static int CountActivePlayers() {

@@ -18,6 +18,9 @@ public void AddCustomRounds() {
 
       int roundType = Multi1v1_AddRoundType(displayName, internalName, CustomWeaponHandler,
                                             optional, ranked, ratingFieldName, enabled);
+      if (roundType < 0) {
+        break;
+      }
 
       bool armor = !!kv.GetNum("armor", 1);
       bool helmet = !!kv.GetNum("helmet", 1);

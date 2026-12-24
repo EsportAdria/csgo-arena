@@ -10,6 +10,7 @@
 
 bool g_GiveFlash[MAXPLAYERS + 1];
 Handle g_hFlashCookie = INVALID_HANDLE;
+ConVar g_FlashbangsCvar;
 
 // clang-format off
 public Plugin myinfo = {
@@ -23,6 +24,8 @@ public Plugin myinfo = {
 
 public void OnPluginStart() {
   LoadTranslations("multi1v1.phrases");
+  g_FlashbangsCvar = CreateConVar("sm_multi1v1_flashbangs", "1",
+                                  "Whether two players who both want one get a flashbang");
   g_hFlashCookie = RegClientCookie("multi1v1_flashbang", "Multi-1v1 allow flashbangs in rounds",
                                    CookieAccess_Protected);
 }
@@ -32,6 +35,10 @@ public void OnClientConnected(int client) {
 }
 
 public void Multi1v1_OnGunsMenuCreated(int client, Menu menu) {
+  if (!g_FlashbangsCvar.BoolValue) {
+    return;
+  }
+
   char enabledString[32];
   GetEnabledString(enabledString, sizeof(enabledString), g_GiveFlash[client], client);
   AddMenuOption(menu, "flashbangs", "Flashbangs: %s", enabledString);
@@ -51,15 +58,19 @@ public void Multi1v1_GunsMenuCallback(Menu menu, MenuAction action, int param1, 
 }
 
 public void Multi1v1_AfterPlayerSetup(int client) {
-  if (!IsActivePlayer(client)) {
+  if (!g_FlashbangsCvar.BoolValue || !IsActivePlayer(client)) {
     return;
   }
 
   int arena = Multi1v1_GetArenaNumber(client);
+  if (arena < 1) {
+    return;
+  }
+
   int p1 = Multi1v1_GetArenaPlayer1(arena);
   int p2 = Multi1v1_GetArenaPlayer2(arena);
 
-  if (p1 >= 0 && p2 >= 0 && g_GiveFlash[p1] && g_GiveFlash[p2]) {
+  if (p1 > 0 && p2 > 0 && g_GiveFlash[p1] && g_GiveFlash[p2]) {
     GivePlayerItem(client, "weapon_flashbang");
   }
 }

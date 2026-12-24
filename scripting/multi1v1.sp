@@ -1,21 +1,13 @@
-#define UPDATE_URL "http://dl.whiffcity.com/plugins/multi1v1/csgo-multi-1v1.txt"
-
 #include <clientprefs>
 #include <cstrike>
 #include <sdkhooks>
 #include <sdktools>
 #include <sourcemod>
 
-#include "include/logdebug.inc"
 #include "include/multi1v1.inc"
+#include "include/panel_settings.inc"
 #include "include/queue.inc"
 #include "include/restorecvars.inc"
-
-// clang-format off
-#undef REQUIRE_PLUGIN
-#include "include/updater.inc"
-#tryinclude <pugsetup>
-// clang-format on
 
 #pragma semicolon 1
 #pragma newdecls required
@@ -32,30 +24,32 @@
 #define DATABASE_CONFIG_NAME "multi1v1"
 #define TABLE_NAME "multi1v1_stats"
 #define WEAPON_LENGTH 32
+#define SETTINGS_FILE "arena_settings.cfg"
 
 /** ConVars **/
 ConVar g_EnabledCvar;
 bool g_Enabled = true;
 
-ConVar g_AutoCreateTablesCvar;
 ConVar g_AutoGunsMenuBehaviorCvar;
-ConVar g_AutoUpdateCvar;
+ConVar g_AwpRoundsCvar;
 ConVar g_BlockRadioCvar;
 ConVar g_DatabaseServerIdCvar;
 ConVar g_DefaultPistolCvar;
-ConVar g_ExecDefaultConfigCvar;
 ConVar g_HideGunsChatCommandsCvar;
+ConVar g_MessagePrefixCvar;
 ConVar g_MinPlayersForRatingChangesCvar;
 ConVar g_MuteOtherArenasCvar;
 ConVar g_PistolBehaviorCvar;
 ConVar g_PistolMenuCvar;
+ConVar g_PistolRoundsCvar;
 ConVar g_PreferenceWeightCvar;
 ConVar g_RandomizeArenaOrderCvar;
 ConVar g_RifleMenuCvar;
+ConVar g_RifleRoundsCvar;
 ConVar g_RoundTimeCvar;
+ConVar g_ScoutRoundsCvar;
 ConVar g_SpectateFlagsCvar;
 ConVar g_UseAssistsCvar;
-ConVar g_UseChatPrefixCvar;
 ConVar g_UseDatabaseCvar;
 ConVar g_UseMVPStarsCvar;
 ConVar g_UseTeamTagsCvar;
@@ -88,8 +82,6 @@ bool g_AutoSpec[MAXPLAYERS + 1];
 Handle g_HideStatsCookie;
 Handle g_AutoSpecCookie;
 
-Handle g_SavedCvars = INVALID_HANDLE;
-
 int g_Preference[MAXPLAYERS + 1];
 char g_PrimaryWeapon[MAXPLAYERS + 1][WEAPON_LENGTH];
 char g_SecondaryWeapon[MAXPLAYERS + 1][WEAPON_LENGTH];
@@ -107,7 +99,7 @@ int g_LastClientDeathTime[MAXPLAYERS + 1];
 int g_numRoundTypes = 0;
 char g_RoundTypeNames[MAX_ROUND_TYPES][ROUND_TYPE_NAME_LENGTH];
 char g_RoundTypeDisplayNames[MAX_ROUND_TYPES][ROUND_TYPE_NAME_LENGTH];
-RoundTypeWeaponHandler g_RoundTypeWeaponHandlers[MAX_ROUND_TYPES];
+Function g_RoundTypeWeaponHandlers[MAX_ROUND_TYPES];
 bool g_RoundTypeRanked[MAX_ROUND_TYPES];
 bool g_RoundTypeOptional[MAX_ROUND_TYPES];
 bool g_RoundTypeEnabled[MAX_ROUND_TYPES];
@@ -140,6 +132,7 @@ int g_arenas = 1;       // number of active arenas
 int g_totalRounds = 0;  // rounds played on this map so far
 bool g_roundFinished = false;
 Handle g_waitingQueue = INVALID_HANDLE;
+Handle g_RoundCheckTimer = null;
 
 /** Handles to arrays of vectors of spawns/angles **/
 ArrayList g_TSpawnsList;
@@ -207,7 +200,6 @@ public Plugin myinfo = {
 // clang-format on
 
 public void OnPluginStart() {
-  InitDebugLog(DEBUG_CVAR, "multi1v1");
   LoadTranslations("common.phrases");
   LoadTranslations("multi1v1.phrases");
 
@@ -215,15 +207,10 @@ public void OnPluginStart() {
   g_EnabledCvar =
       CreateConVar("sm_multi1v1_enabled", "1", "Whether the multi1v1 gamemode is enabled or not");
 
-  g_AutoCreateTablesCvar = CreateConVar(
-      "sm_multi1v1_auto_create_tables", "1",
-      "Whether MySQL tables will be automatically created and if columsn will be auto-added if needed");
   g_AutoGunsMenuBehaviorCvar = CreateConVar(
       "sm_multi1v1_menu_open_behavior", "0",
       "Determines auto-open behavior of the guns menu. 0=never auto-open, 1=open if the client has no preference cookies saved, 2=always open on client connect");
-  g_AutoUpdateCvar =
-      CreateConVar("sm_multi1v1_autoupdate", "0",
-                   "Whether the plugin attempts to auto-update. Requies the \"Updater\" plugin");
+  g_AwpRoundsCvar = CreateConVar("sm_multi1v1_awp_rounds", "optional", ROUNDS_DESCRIPTION);
   g_BlockRadioCvar = CreateConVar("sm_multi1v1_block_radio", "1",
                                   "Should the plugin block radio commands from being broadcasted");
   g_DatabaseServerIdCvar = CreateConVar(
@@ -231,12 +218,11 @@ public void OnPluginStart() {
       "If you are storing database stats, a number to identify this server. Most users don't need to change this but if you are using the web interface and/or want to show/store stats for multiple servers separately, it should.");
   g_DefaultPistolCvar = CreateConVar("sm_multi1v1_default_pistol", "weapon_p250",
                                      "Default pistol to give if sm_multi1v1_pistol_behavior=2");
-  g_ExecDefaultConfigCvar = CreateConVar(
-      "sm_multi1v1_exec_default_config", "1",
-      "Whether the plugin will exectue gamemode_competitive.cfg before the sourcemod/multi1v1/game_cvars.cfg file.");
   g_HideGunsChatCommandsCvar = CreateConVar(
       "sm_multi1v1_block_guns_chat_commands", "1",
       "Whether commands like \"guns\" or \"!guns\" will be blocked from showing up in chat.");
+  g_MessagePrefixCvar = CreateConVar("sm_multi1v1_message_prefix", "[{GREEN}Arena{NORMAL}]",
+                                     "Text in front of the plugin's chat messages");
   g_MinPlayersForRatingChangesCvar = CreateConVar("sm_multi1v1_min_players_for_rating_changes", "0",
                                                   "Minimum number of players for rating changes");
   g_MuteOtherArenasCvar = CreateConVar("sm_multi1v1_mute_other_arenas", "1",
@@ -247,6 +233,7 @@ public void OnPluginStart() {
   g_PistolMenuCvar =
       CreateConVar("sm_multi1v1_show_pistol_menu", "1",
                    "Whether the pistol choice menu should be included in the guns menu");
+  g_PistolRoundsCvar = CreateConVar("sm_multi1v1_pistol_rounds", "optional", ROUNDS_DESCRIPTION);
   g_PreferenceWeightCvar = CreateConVar(
       "sm_multi1v1_preference_weight", "1",
       "How much weight are given to preferences when round types are being selected. Use a higher number for a preference to be more likely, or 0 to make the preference have no effect");
@@ -256,16 +243,16 @@ public void OnPluginStart() {
   g_RifleMenuCvar =
       CreateConVar("sm_multi1v1_show_rifle_menu", "1",
                    "Whether the rifle choice menu should be included in the guns menu");
+  g_RifleRoundsCvar = CreateConVar("sm_multi1v1_rifle_rounds", "always", ROUNDS_DESCRIPTION);
   g_RoundTimeCvar =
       CreateConVar("sm_multi1v1_roundtime", "30", "Roundtime (in seconds)", _, true, 5.0);
+  g_ScoutRoundsCvar = CreateConVar("sm_multi1v1_scout_rounds", "off", ROUNDS_DESCRIPTION);
   g_SpectateFlagsCvar =
       CreateConVar("sm_multi1v1_spectate_flags", "",
                    "Admin flags required to join spectate. Empty means anyone can join spectate.");
   g_UseAssistsCvar =
       CreateConVar("sm_multi1v1_use_assists", "0",
                    "Whether assists are updated to reflect a player's number of rounds in arena 1");
-  g_UseChatPrefixCvar = CreateConVar("sm_multi1v1_use_chat_prefix", "1",
-                                     "Whether to use a [Multi1v1] tag in chat messages");
   g_UseDatabaseCvar = CreateConVar("sm_multi1v1_use_database", "1",
                                    "Whether a database is used to store player statistics");
   g_UseMVPStarsCvar = CreateConVar(
@@ -279,9 +266,6 @@ public void OnPluginStart() {
       "Set to 1 to get info about all spawns the plugin read - useful for map creators testing against the plugin");
 
   HookConVarChange(g_EnabledCvar, EnabledChanged);
-
-  /** Config file **/
-  AutoExecConfig(true, "multi1v1", "sourcemod/multi1v1");
 
   /** Version cvar **/
   g_VersionCvar = CreateConVar("sm_multi1v1_version", PLUGIN_VERSION, "Current multi1v1 version",
@@ -344,10 +328,6 @@ public void OnPluginStart() {
     g_RoundTypeWeaponLists[i] = new ArrayList(WEAPON_NAME_LENGTH);
   }
 
-  if (g_AutoUpdateCvar.IntValue != 0) {
-    AddUpdater();
-  }
-
   g_HideStatsCookie = RegClientCookie("multi1v1_hidestats", "Whether multi1v1 stats are hidden",
                                       CookieAccess_Public);
   g_AutoSpecCookie = RegClientCookie(
@@ -368,18 +348,16 @@ public void OnAllPluginsLoaded() {
 }
 
 public void OnPluginEnd() {
-  if (g_SavedCvars != INVALID_HANDLE) {
-    RestoreCvars(g_SavedCvars, true);
-  }
+  RestoreSavedCvars();
 }
 
-public int EnabledChanged(ConVar cvar, const char[] oldValue, const char[] newValue) {
-  bool wasEnabled = !StrEqual(oldValue, "0");
-  g_Enabled = !StrEqual(newValue, "0");
+public void EnabledChanged(ConVar cvar, const char[] oldValue, const char[] newValue) {
+  bool wasEnabled = g_Enabled;
+  g_Enabled = CanRun();
 
   if (wasEnabled && !g_Enabled) {
-    if (g_SavedCvars != INVALID_HANDLE)
-      RestoreCvars(g_SavedCvars, true);
+    StopRoundCheck();
+    RestoreSavedCvars();
 
     for (int i = 1; i <= MaxClients; i++) {
       if (!IsPlayer(i))
@@ -400,6 +378,9 @@ public int EnabledChanged(ConVar cvar, const char[] oldValue, const char[] newVa
     for (int i = 1; i <= MaxClients; i++) {
       if (IsClientConnected(i) && !IsFakeClient(i)) {
         OnClientConnected(i);
+        if (AreClientCookiesCached(i)) {
+          OnClientCookiesCached(i);
+        }
         if (IsActivePlayer(i)) {
           SwitchPlayerTeam(i, CS_TEAM_SPECTATOR);
           Queue_Enqueue(g_waitingQueue, i);
@@ -409,16 +390,11 @@ public int EnabledChanged(ConVar cvar, const char[] oldValue, const char[] newVa
   }
 }
 
-public void OnLibraryAdded(const char[] name) {
-  if (g_AutoUpdateCvar.IntValue != 0) {
-    AddUpdater();
-  }
-}
-
-static void AddUpdater() {
-  if (LibraryExists("updater")) {
-    Updater_AddPlugin(UPDATE_URL);
-  }
+/**
+ * A map without at least two arenas is played as a normal map.
+ */
+static bool CanRun() {
+  return g_EnabledCvar.BoolValue && g_maxArenas >= 2;
 }
 
 public void OnMapStart() {
@@ -429,36 +405,72 @@ public void OnMapStart() {
   g_arenas = 1;
   g_totalRounds = 0;
   g_roundFinished = false;
+  g_RoundCheckTimer = null;
   for (int i = 0; i <= MAXPLAYERS; i++) {
+    g_BlockArenaDones[i] = false;
+    g_ArenaStatsUpdated[i] = false;
     g_ArenaPlayer1[i] = -1;
     g_ArenaPlayer2[i] = -1;
     g_ArenaWinners[i] = -1;
     g_ArenaLosers[i] = -1;
   }
 
-  if (db == null && AreStatsEnabled()) {
-    DB_Connect();
+  g_Enabled = CanRun();
+}
+
+/**
+ * Runs after server.cfg on every map, so the settings here win over it.
+ */
+public void OnConfigsExecuted() {
+  g_Enabled = CanRun();
+  if (!g_Enabled) {
+    RestoreSavedCvars();
+    if (g_EnabledCvar.BoolValue) {
+      LogMessage("This map has no arenas, so it is played as a normal map");
+    }
+    return;
   }
 
-  if (g_Enabled) {
-    ExecConfigs();
+  ExecConfigs();
+
+  if (db == null && AreStatsEnabled()) {
+    DB_Connect();
   }
 }
 
 public void OnMapEnd() {
+  StopRoundCheck();
   Spawns_MapEnd();
 }
 
 public void ExecConfigs() {
-  if (g_ExecDefaultConfigCvar.IntValue != 0) {
-    ServerCommand("exec gamemode_competitive.cfg");
+  ExecuteAndSaveCvars("gamemode_competitive.cfg");
+  ExecuteAndSaveCvars("sourcemod/multi1v1/game_cvars.cfg");
+  PanelSettings_Read(SETTINGS_FILE, ApplySetting);
+  UpdateRoundTypeSettings();
+}
+
+static void ApplySetting(const char[] name, const char[] value) {
+  static const char allowed[][] = {
+      "mp_timelimit",      "mp_maxrounds",       "mp_freezetime",
+      "mp_autokick",       "sv_full_alltalk",    "mp_round_restart_delay",
+      "sv_deadtalk",       "sv_talk_enemy_dead", "sv_talk_enemy_living"};
+
+  if (strncmp(name, "sm_multi1v1_", 12, false) == 0 &&
+      !StrEqual(name, "sm_multi1v1_enabled", false)) {
+    PanelSettings_Set(name, value);
+    return;
   }
 
-  if (g_SavedCvars != INVALID_HANDLE) {
-    CloseCvarStorage(g_SavedCvars);
+  for (int i = 0; i < sizeof(allowed); i++) {
+    if (StrEqual(name, allowed[i], false)) {
+      SaveCvar(name);
+      PanelSettings_Set(name, value);
+      return;
+    }
   }
 
-  g_SavedCvars = ExecuteAndSaveCvars("sourcemod/multi1v1/game_cvars.cfg");
+  LogError("Setting \"%s\" cannot be changed here", name);
 }
 
 public void OnClientAuthorized(int client, const char[] auth) {
@@ -504,11 +516,11 @@ public Action Event_OnFullConnect(Event event, const char[] name, bool dontBroad
     return Plugin_Continue;
 
   int client = GetClientOfUserId(event.GetInt("userid"));
-
-  // this code might be useless now
-  if (IsPlayer(client)) {
-    SetEntPropFloat(client, Prop_Send, "m_fForceTeam", 3600.0);
+  if (!IsPlayer(client)) {
+    return Plugin_Continue;
   }
+
+  SetEntPropFloat(client, Prop_Send, "m_fForceTeam", 3600.0);
 
   // workaround to fix stuck team menu on join
   // basically it creates the panel & cancels it
@@ -712,7 +724,7 @@ public Action Event_OnRoundPostStart(Event event, const char[] name, bool dontBr
     }
   }
 
-  for (int i = 1; i <= MaxClients; i++) {
+  for (int i = 1; i <= MAXPLAYERS; i++) {
     g_ArenaStatsUpdated[i] = false;
     g_LetTimeExpire[i] = false;
   }
@@ -729,7 +741,7 @@ public Action Event_OnRoundPostStart(Event event, const char[] name, bool dontBr
     if (db != null) {
       for (int i = 1; i <= MaxClients; i++) {
         if (IsValidClient(i) && !IsFakeClient(i) && !g_FetchedPlayerInfo[i]) {
-          DB_FetchRatings(i);
+          DB_AddPlayer(i);
         }
       }
     }
@@ -749,8 +761,14 @@ public Action Event_OnRoundPostStart(Event event, const char[] name, bool dontBr
     }
   }
 
-  CreateTimer(1.0, Timer_CheckRoundComplete, _, TIMER_REPEAT);
+  StopRoundCheck();
+  g_RoundCheckTimer =
+      CreateTimer(1.0, Timer_CheckRoundComplete, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
   return Plugin_Continue;
+}
+
+static void StopRoundCheck() {
+  delete g_RoundCheckTimer;
 }
 
 public Action Timer_NoOpponentHint(Handle timer, int serial) {
@@ -758,6 +776,7 @@ public Action Timer_NoOpponentHint(Handle timer, int serial) {
   if (IsPlayer(client)) {
     PrintHintText(client, "%t", "NoOpponentHint");
   }
+  return Plugin_Stop;
 }
 
 /**
@@ -806,8 +825,7 @@ public void SetupPlayer(int client, int arena, int other, bool onCT) {
   if (g_UseAssistsCvar.IntValue != 0)
     CS_SetClientAssists(client, g_RoundsLeader[client]);
 
-  int roundType = (arena == -1) ? 0 : g_roundTypes[arena];
-  Multi1v1_GivePlayerArenaWeapons(client, roundType);
+  Multi1v1_GivePlayerArenaWeapons(client, g_roundTypes[arena]);
 
   Call_StartForward(g_hAfterPlayerSetup);
   Call_PushCell(client);
@@ -873,19 +891,23 @@ public Action Event_OnPlayerDeath(Event event, const char[] name, bool dontBroad
   int victim = GetClientOfUserId(event.GetInt("userid"));
   int attacker = GetClientOfUserId(event.GetInt("attacker"));
 
-  if (victim < 0) {
+  if (victim < 1) {
     return Plugin_Continue;
   }
 
   g_LastClientDeathTime[victim] = GetTime();
   int arena = g_Ranking[victim];
+  if (arena < 1) {
+    return Plugin_Continue;
+  }
 
   // If we've already decided the arena, don't worry about anything else in it
   if (g_ArenaStatsUpdated[arena]) {
     return Plugin_Continue;
   }
 
-  if (!IsValidClient(attacker) || attacker == victim) {
+  // Only the opponent wins the duel with a kill; any other death just loses it.
+  if (!IsValidClient(attacker) || attacker != Multi1v1_GetOpponent(victim)) {
     int p1 = g_ArenaPlayer1[arena];
     int p2 = g_ArenaPlayer2[arena];
 
@@ -960,7 +982,7 @@ public Action Event_MatchOver(Event event, const char[] name, bool dontBroadcast
   int maxScore = -1;
   for (int i = 1; i <= MaxClients; i++) {
     int score = g_RoundsLeader[i];
-    if (IsPlayer(i) && (maxClient == -1 || score > maxScore)) {
+    if (IsPlayer(i) && score > 0 && (maxClient == -1 || score > maxScore)) {
       maxClient = i;
       maxScore = score;
     }
@@ -1017,7 +1039,7 @@ public Action Command_JoinTeam(int client, const char[] command, int argc) {
     char flagString[32];
     g_SpectateFlagsCvar.GetString(flagString, sizeof(flagString));
     int flags = ReadFlagString(flagString);
-    if (!StrEqual(flagString, "") && GetUserFlagBits(client) & flags != flags) {
+    if (!StrEqual(flagString, "") && (GetUserFlagBits(client) & flags) != flags) {
       return Plugin_Handled;
     }
 
@@ -1041,7 +1063,7 @@ public Action Command_JoinTeam(int client, const char[] command, int argc) {
  * Hook for player chat actions, gives player the guns menu.
  */
 public Action OnClientSayCommand(int client, const char[] command, const char[] sArgs) {
-  if (!g_Enabled) {
+  if (!g_Enabled || !IsPlayer(client)) {
     return Plugin_Continue;
   }
 
@@ -1061,8 +1083,8 @@ public Action OnClientSayCommand(int client, const char[] command, const char[] 
 
 /** sm_guns command **/
 public Action Command_Guns(int client, int args) {
-  if (!g_Enabled) {
-    return Plugin_Continue;
+  if (!g_Enabled || !IsPlayer(client)) {
+    return Plugin_Handled;
   }
 
   GiveWeaponsMenu(client);
@@ -1070,8 +1092,8 @@ public Action Command_Guns(int client, int args) {
 }
 
 public Action Command_Hidestats(int client, int args) {
-  if (!g_Enabled) {
-    return Plugin_Continue;
+  if (!g_Enabled || !IsPlayer(client)) {
+    return Plugin_Handled;
   }
 
   g_HideStats[client] = !g_HideStats[client];
@@ -1086,8 +1108,8 @@ public Action Command_Hidestats(int client, int args) {
 }
 
 public Action Command_Autospec(int client, int args) {
-  if (!g_Enabled) {
-    return Plugin_Continue;
+  if (!g_Enabled || !IsPlayer(client)) {
+    return Plugin_Handled;
   }
 
   g_AutoSpec[client] = !g_AutoSpec[client];
@@ -1137,6 +1159,7 @@ public void SwitchPlayerTeam(int client, int team) {
 public Action Timer_CheckRoundComplete(Handle timer) {
   // This is a check in case the round ended naturally, we won't force another end
   if (g_roundFinished) {
+    g_RoundCheckTimer = null;
     return Plugin_Stop;
   }
 
@@ -1195,6 +1218,7 @@ public Action Timer_CheckRoundComplete(Handle timer) {
 
   if (normalFinish || waitingPlayers || roundTimeExpired) {
     g_roundFinished = true;
+    g_RoundCheckTimer = null;
 
     float delay = g_RoundRestartDelayCvar.FloatValue;
     CS_TerminateRound(delay, CSRoundEnd_TerroristWin);
@@ -1211,16 +1235,19 @@ public void ResetClientVariables(int client) {
   g_BlockChatMessages[client] = false;
   g_BlockStatChanges[client] = false;
   g_BlockMVPStars[client] = false;
-  g_BlockArenaDones[client] = false;
   g_FetchedPlayerInfo[client] = false;
   g_GivenGunsMenu[client] = false;
   g_RoundsLeader[client] = 0;
   g_Wins[client] = 0;
   g_Losses[client] = 0;
   g_Rating[client] = 0.0;
+  for (int i = 0; i < MAX_ROUND_TYPES; i++) {
+    g_RoundTypeRating[client][i] = 0.0;
+    g_AllowedRoundTypes[client][i] = false;
+  }
   g_Ranking[client] = -1;
   g_LetTimeExpire[client] = false;
-  g_Preference[client] = 0;
+  g_Preference[client] = -1;
   g_PrimaryWeapon[client] = "weapon_ak47";
   g_SecondaryWeapon[client] = "weapon_glock";
   g_HideStats[client] = HIDESTATS_DEFAULT;
@@ -1232,7 +1259,7 @@ public void ResetClientVariables(int client) {
  * Checks if we should assign a winner/loser and informs the player they no longer have an opponent.
  */
 public void UpdateArena(int arena, int disconnected) {
-  if (arena != -1) {
+  if (arena > 0) {
     int p1 = g_ArenaPlayer1[arena];
     int p2 = g_ArenaPlayer2[arena];
     bool hasp1 = IsActivePlayer(p1) && p1 != disconnected;
@@ -1265,40 +1292,6 @@ static void PlayerLeft(int arena, int player, int left) {
     g_Ranking[left] = -1;
 }
 
-// pugsetup (github.com/splewis/csgo-pug-setup) integrations
-#if defined _pugsetup_included
-public Action PugSetup_OnSetupMenuOpen(int client, Menu menu, bool displayOnly) {
-  int leader = PugSetup_GetLeader(false);
-  if (!IsPlayer(leader)) {
-    PugSetup_SetLeader(client);
-  }
-
-  int style = ITEMDRAW_DEFAULT;
-  if (!PugSetup_HasPermissions(client, Permission_Leader) || displayOnly) {
-    style = ITEMDRAW_DISABLED;
-  }
-
-  if (g_Enabled) {
-    AddMenuItem(menu, "disable_multi1v1", "Disable mult1v1", style);
-  } else {
-    AddMenuItem(menu, "enabled_multi1v1", "Enable multi1v1", style);
-  }
-
-  return Plugin_Continue;
-}
-
-public void PugSetup_OnSetupMenuSelect(Menu menu, int client, const char[] selected_info,
-                                int selected_position) {
-  if (StrEqual(selected_info, "disable_multi1v1")) {
-    SetConVarInt(g_EnabledCvar, 0);
-    PugSetup_GiveSetupMenu(client, false, selected_position);
-  } else if (StrEqual(selected_info, "enabled_multi1v1")) {
-    SetConVarInt(g_EnabledCvar, 1);
-    PugSetup_GiveSetupMenu(client, false, selected_position);
-  }
-}
-#endif
-
 // TODO: this works okay, but can yield varying switch times after a player dies
 // since it runs on a repeating timer.
 // Ideally, this would always switch from a player a fixed amount of time after the
@@ -1309,7 +1302,7 @@ public Action Timer_UpdateAutoSpecTargets(Handle timer) {
 
   // Find a client in the current highest active arena.
   int highest_active_target = -1;
-  for (int i = 1 + g_arenaOffsetValue; i < g_arenas; i++) {
+  for (int i = 1; i <= g_arenas; i++) {
     int p1 = g_ArenaPlayer1[i];
     int p2 = g_ArenaPlayer2[i];
     if (IsPlayer(p1) && IsPlayer(p2) && IsPlayerAlive(p1) && IsPlayerAlive(p2)) {
@@ -1326,7 +1319,7 @@ public Action Timer_UpdateAutoSpecTargets(Handle timer) {
         int prevTarget = GetEntPropEnt(i, Prop_Send, "m_hObserverTarget");
         if (prevTarget != highest_active_target) {
           Multi1v1_Message(i, "%t", "AutoSpecSwitch",
-                           g_Ranking[highest_active_target] + g_arenaOffsetValue);
+                           g_Ranking[highest_active_target] - g_arenaOffsetValue);
           SetEntPropEnt(i, Prop_Send, "m_hObserverTarget", highest_active_target);
         }
       }

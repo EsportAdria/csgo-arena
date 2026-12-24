@@ -1,5 +1,3 @@
-#define MESSAGE_PREFIX "[\x05Multi1v1\x01] "
-#define DEBUG_CVAR "sm_multi1v1_debug"
 #define INTEGER_STRING_LENGTH 20  // max number of digits a 64-bit integer can use up as a string
 // this is for converting ints to strings when setting menu values/cookies
 
@@ -254,7 +252,7 @@ stock bool SplitStringRight(const char[] source, const char[] split, char[] part
 stock ConVar FindCvarAndLogError(const char[] name) {
   ConVar c = FindConVar(name);
   if (c == null) {
-    LogError("ConVar \"%s\" could not be found");
+    LogError("ConVar \"%s\" could not be found", name);
   }
   return c;
 }
@@ -406,7 +404,7 @@ stock int Entity_GetMaxHealth(int entity) {
   return GetEntProp(entity, Prop_Data, "m_iMaxHealth");
 }
 
-stock int Entity_SetHealth(int entity, int value, bool ignoreMax = false, bool kill = true) {
+stock int Entity_SetHealth(int entity, int value, bool ignoreMax = false) {
   int health = value;
 
   if (!ignoreMax) {
