@@ -16,12 +16,16 @@ public void AddCustomRounds() {
       bool optional = !!kv.GetNum("optional", 1);
       bool enabled = !!kv.GetNum("enabled", 1);
 
-      int roundType = Multi1v1_AddRoundType(displayName, internalName, CustomWeaponHandler,
-                                            optional, ranked, ratingFieldName, enabled);
-      if (roundType < 0) {
-        break;
+      // The native throws on these, which would stop every round from loading.
+      if (g_numRoundTypes >= MAX_ROUND_TYPES || StrEqual(internalName, "") ||
+          Multi1v1_GetRoundTypeIndex(internalName) >= 0) {
+        LogError("Custom round \"%s\" is left out: its name is taken or there are too many",
+                 internalName);
+        continue;
       }
 
+      int roundType = Multi1v1_AddRoundType(displayName, internalName, CustomWeaponHandler,
+                                            optional, ranked, ratingFieldName, enabled);
       bool armor = !!kv.GetNum("armor", 1);
       bool helmet = !!kv.GetNum("helmet", 1);
       int health = kv.GetNum("health", 100);

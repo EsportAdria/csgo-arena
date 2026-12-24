@@ -144,9 +144,22 @@ public void UpdatePreferencesOnCookies(int client) {
 }
 
 /**
+ * Only the two standard knives may be given: any other one is a skin, which costs a server its
+ * login token.
+ */
+static bool IsSkinKnife(const char[] weapon) {
+  return (StrContains(weapon, "knife", false) >= 0 || StrContains(weapon, "bayonet", false) >= 0) &&
+         !StrEqual(weapon, "weapon_knife", false) && !StrEqual(weapon, "weapon_knife_t", false);
+}
+
+/**
  * Gives a player a weapon, also one that only the other team can buy.
  */
 public void GiveWeapon(int client, const char[] weapon) {
+  if (IsSkinKnife(weapon)) {
+    return;
+  }
+
   int playerteam = GetEntProp(client, Prop_Data, "m_iTeamNum");
   int weaponteam = GetWeaponTeam(weapon);
   if (weaponteam > 0)

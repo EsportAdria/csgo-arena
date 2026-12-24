@@ -5,6 +5,10 @@
 - a map with fewer than 2 arenas is played as a normal map
 - statistics work with SQLite, and rating columns are added when they are missing
 - removed the Updater and PugSetup support and the knife rounds plugin
+- players keep their place when the match restarts in the middle of a duel
+- leaving for the spectators takes a player out of the queue, and leaving a duel by any team command loses it
+- a custom round with a name that is taken is left out instead of stopping every round
+- a knife with a skin is never given, since that costs a server its login token
 
 * Removed custom radar removal logic, users should use `sv_disable_radar` in their `cfg/sourcemod/multi1v1/game_cvars.cfg` file now instead, as the default config now does
 * Silence all new radio commands

@@ -62,8 +62,8 @@ static void ApplyRoundsSetting(const char[] name, ConVar cvar) {
 
   char value[16];
   cvar.GetString(value, sizeof(value));
-  g_RoundTypeEnabled[roundType] = !StrEqual(value, "off", false);
-  g_RoundTypeOptional[roundType] = !StrEqual(value, "always", false);
+  g_RoundTypeOptional[roundType] = StrEqual(value, "optional", false);
+  g_RoundTypeEnabled[roundType] = g_RoundTypeOptional[roundType] || StrEqual(value, "always", false);
 }
 
 static int FirstRoundType() {

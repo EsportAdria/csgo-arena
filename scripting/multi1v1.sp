@@ -237,7 +237,8 @@ public void OnPluginStart() {
   g_PistolRoundsCvar = CreateConVar("sm_multi1v1_pistol_rounds", "optional", ROUNDS_DESCRIPTION);
   g_PreferenceWeightCvar = CreateConVar(
       "sm_multi1v1_preference_weight", "1",
-      "How much weight are given to preferences when round types are being selected. Use a higher number for a preference to be more likely, or 0 to make the preference have no effect");
+      "How much weight are given to preferences when round types are being selected. Use a higher number for a preference to be more likely, or 0 to make the preference have no effect",
+      _, true, 0.0, true, 100.0);
   g_RandomizeArenaOrderCvar =
       CreateConVar("sm_multi1v1_randomize_arena_order", "0",
                    "Whether the randomize the ordering of the arenas each round");
@@ -449,7 +450,7 @@ public void ExecConfigs() {
   ExecuteAndSaveCvars("sourcemod/multi1v1/game_cvars.cfg");
   PanelSettings_Read(SETTINGS_FILE, ApplyOwnSetting);
   UpdateRoundTypeSettings();
-  g_FullAlltalk = false;
+  g_FullAlltalk = true;
   // The cfg files run after this function, so the game's settings wait for them.
   RequestFrame(ApplyGameSettings);
 }
@@ -579,6 +580,14 @@ public Action Event_OnRoundPreStart(Event event, const char[] name, bool dontBro
 
   g_roundStartTime = GetTime();
 
+  // A match restart ends no round, so its open duels keep their players here.
+  for (int arena = 1; arena <= g_maxArenas; arena++) {
+    if (g_ArenaWinners[arena] == -1 && g_ArenaLosers[arena] == -1) {
+      g_ArenaWinners[arena] = g_ArenaPlayer1[arena];
+      g_ArenaLosers[arena] = g_ArenaPlayer2[arena];
+    }
+  }
+
   // Here we add each player to the queue in their new ranking
   Handle rankingQueue = Queue_Init();
 
@@ -618,6 +627,7 @@ public Action Event_OnRoundPreStart(Event event, const char[] name, bool dontBro
     int client = Queue_Dequeue(playersToAdd);
     AddPlayer(client, rankingQueue);
   }
+  Queue_Destroy(playersToAdd);
 
   int queueLength = Queue_Length(g_waitingQueue);
   for (int i = 0; i < queueLength; i++) {
@@ -1067,9 +1077,9 @@ public Action Command_JoinTeam(int client, const char[] command, int argc) {
       return Plugin_Handled;
     }
 
+    Queue_Drop(g_waitingQueue, client);
     SwitchPlayerTeam(client, CS_TEAM_SPECTATOR);
-    int arena = g_Ranking[client];
-    UpdateArena(arena, client);
+    UpdateArena(g_Ranking[client], client);
     if (g_UseTeamTagsCvar.IntValue != 0) {
       CS_SetClientClanTag(client, "");
     }
@@ -1078,6 +1088,9 @@ public Action Command_JoinTeam(int client, const char[] command, int argc) {
     // Player first joining the game, mark them as waiting to join
     Queue_Enqueue(g_waitingQueue, client);
     SwitchPlayerTeam(client, CS_TEAM_SPECTATOR);
+    if (team_from == CS_TEAM_T || team_from == CS_TEAM_CT) {
+      UpdateArena(g_Ranking[client], client);
+    }
   }
 
   return Plugin_Handled;
