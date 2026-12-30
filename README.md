@@ -1,4 +1,4 @@
-> Private copy of [splewis/csgo-multi-1v1](https://github.com/splewis/csgo-multi-1v1) (GPL-3.0) for the EsportAdria panel. All credit for the plugin goes to splewis and its contributors.
+> Changed copy of [splewis/csgo-multi-1v1](https://github.com/splewis/csgo-multi-1v1) (GPL-3.0), made for servers run from a 5Stack panel. All credit for the plugin goes to splewis and its contributors.
 >
 > Changes here:
 > - every setting is in `addons/sourcemod/configs/arena_settings.cfg`, which the panel writes, and is applied on each map start
